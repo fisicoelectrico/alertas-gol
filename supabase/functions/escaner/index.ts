@@ -46,7 +46,7 @@ import { avisoAlerta, avisoResultado, avisosEnVivo } from "../_shared/avisos.ts"
 import * as FS from "../_shared/flashscore.ts";
 import { cicloCorners, guardarCornersPartidos } from "../_shared/corners.ts";
 import { fotoCornersApi } from "../_shared/cornersapi.ts";
-import { cicloKambi, Kambi, casasJson, pasaPush } from "../_shared/kambi.ts";
+import { cicloKambi, Kambi, casasJson, pasaPush, underJson } from "../_shared/kambi.ts";
 import { cicloCuotasVivo, cuotaOverFS, salud } from "../_shared/cuotasvivo.ts";
 import { cicloLab, vigilados } from "../_shared/lab.ts";
 import { registrar } from "../_shared/identidad.ts";
@@ -827,16 +827,18 @@ Deno.serve(async (req) => {
           // DECISIONES 54/57 (Fredy, 20 nov): solo hay push si BetPlay o Rushbet ofrecen esa línea y pagan la
           // cuota objetivo de la regla; la alerta
           // igual queda guardada con lo que ofrecían y el motivo. La regla de disparo no cambia.
-          let gate = { sale: true, motivo: null as string | null }, casasK: Record<string, number> | null = null;
+          let gate = { sale: true, motivo: null as string | null }, casasK: Record<string, number> | null = null,
+              underK: Record<string, number> | null = null;
           if (kambi && f0.__fs?.id) {
             try {
               const o = await kambi.oferta(f0.__fs.id, "goles", linea, { goles: gl + gv });
-              gate = pasaPush(cfg, o, true, Number(regla.cuota_objetivo)); casasK = casasJson(o);
+              gate = pasaPush(cfg, o, true, Number(regla.cuota_objetivo)); casasK = casasJson(o); underK = underJson(o);
             } catch (e) { log(`kambi alerta ${id}: ${(e as Error).message}`); }
           }
           // DECISIONES 75 (Fredy, 21 nov): la push principal se puede apagar sin dejar de registrar la alerta
           if (cfg.alerta_push === false) gate = { sale: false, motivo: "push_apagada" };
-          await sql`update futbol.alertas set cuota_casas = ${casasK ? sql.json(casasK) : null}, motivo_sin_push = ${gate.motivo}
+          await sql`update futbol.alertas set cuota_casas = ${casasK ? sql.json(casasK) : null}, motivo_sin_push = ${gate.motivo},
+                      cuota_under_casas = ${underK ? sql.json(underK) : null}
                     where id = ${nueva[0].id}`;
           const enviados = gate.sale ? await avisoAlerta(Number(nueva[0].id)) : 0;
           await sql`update futbol.alertas set push_enviados = ${enviados} where id = ${nueva[0].id}`;

@@ -47,6 +47,8 @@ export interface OfertaCasa {
   /** DECISIONES 67: sin_mercado, pero ese mercado sí estaba en una lectura de los últimos kambi_suspension_min
    *  minutos. Es una suspensión (gol, penal, VAR, córner a punto de cobrarse), no un partido sin córners. */
   suspendido?: boolean;
+  /** DECISIONES 80: solo goles. Cuota del Menos de (Under) de la MISMA línea, de las mismas lecturas, de mayor a menor. */
+  under?: { casa: string; c: number }[];
 }
 
 export interface Kambi {
@@ -329,7 +331,8 @@ export async function cicloKambi(args: {
     if (!evs.length) return vacia("sin_partido");
     const goles = opts?.goles;
     const frescas = async () => await sql`
-      select distinct on (casa) casa, ts, goles_local, goles_visitante, goles, goles_1t, corners, corners_1t
+      select distinct on (casa) casa, ts, goles_local, goles_visitante, goles, goles_1t, corners, corners_1t,
+             case when ${tipo}::text = 'goles' then mercados end as mercados
       from futbol.cuotas_casa
       where fs_id = ${fsId} and ts > now() - make_interval(mins => ${vig})
         and (${goles ?? null}::int is null or goles_local + goles_visitante = ${goles ?? null}::int)
@@ -343,6 +346,7 @@ export async function cicloKambi(args: {
       filas = await frescas();
     }
     const exacta: { casa: string; c: number }[] = [];
+    const under: { casa: string; c: number }[] = [];
     const otras = new Map<number, { casa: string; c: number }[]>();
     let conMercado = false;
     const k = claveLinea(linea);
@@ -352,14 +356,22 @@ export async function cicloKambi(args: {
       if (!Object.keys(esc).length) continue;
       conMercado = true;
       const nombre = NOMBRE_CASA[f.casa] ?? f.casa;
-      if (esc[k] != null) exacta.push({ casa: nombre, c: Number(esc[k]) });
+      if (esc[k] != null) {
+        exacta.push({ casa: nombre, c: Number(esc[k]) });
+        // DECISIONES 80 (Fredy, 29 nov): guardar también el Menos de de esa línea para medir el lado contrario
+        const u = (Array.isArray(f.mercados) ? f.mercados : [])
+          .filter((m: any) => CRITERIOS[m?.nombre] === tipo)
+          .flatMap((m: any) => m.lineas ?? [])
+          .find((x: any) => /^under$/i.test(String(x?.lado)) && x?.linea != null && claveLinea(x.linea) === k && Number(x.cuota) > 1);
+        if (u) under.push({ casa: nombre, c: Number(u.cuota) });
+      }
       for (const [l, c] of Object.entries(esc)) {
         const n = Number(l);
         if (n > linea) otras.set(n, [...(otras.get(n) ?? []), { casa: nombre, c: Number(c) }]);
       }
     }
     const orden = (a: { c: number }, b: { c: number }) => b.c - a.c;
-    if (exacta.length) return { estado: "ofrece", casas: exacta.sort(orden), cercana: null };
+    if (exacta.length) return { estado: "ofrece", casas: exacta.sort(orden), cercana: null, under: under.sort(orden) };
     if (!conMercado) {
       // DECISIONES 67 (Al Ahli–Al Nassr, 20 nov): la casa cierra el mercado unos segundos tras un gol o en una
       // jugada de peligro. Si lo tenía hace poco, se marca como suspendido para que el aviso espere.
@@ -381,6 +393,8 @@ export async function cicloKambi(args: {
 
 /** {"BetPlay": 1.85, "Rushbet": 1.83} para guardar en la base. */
 export const casasJson = (o: OfertaCasa) => Object.fromEntries(o.casas.map((x) => [x.casa, x.c]));
+/** DECISIONES 80: {"BetPlay": 2.95, "Rushbet": 2.9} del Menos de de la misma línea, o null si ninguna lo tiene. */
+export const underJson = (o: OfertaCasa | null) => o?.under?.length ? Object.fromEntries(o.under.map((x) => [x.casa, x.c])) : null;
 
 /** ¿Sale la push? Regla de Fredy: solo si BetPlay o Rushbet ofrecen esa línea. Kambi caído: según config. */
 export function pasaPush(cfg: Config, o: OfertaCasa, esGoles: boolean, umbral?: number | null): { sale: boolean; motivo: string | null } {
