@@ -18,7 +18,7 @@
 // =====================================================================
 import { sql, Config } from "./db.ts";
 import { cuotaTxt, lineasEntrada, notificar } from "./notificar.ts";
-import { Kambi, OfertaCasa, casasJson, pasaPush } from "./kambi.ts";
+import { Kambi, OfertaCasa, casasJson, pasaPush, underJson } from "./kambi.ts";
 
 type Log = (s: string) => void;
 export const NOMBRE_LAB: Record<string, { titulo: string; linea: number; texto: string }> = {
@@ -181,7 +181,8 @@ export async function cicloLab(opts: { cfg: Config; vivos: any[]; habilitada: (i
     }
     await sql`update futbol.lab_oportunidades set alertada = true, ts_alerta = now(), minuto_alerta = ${min},
                 cuota_alerta = ${mejor.c}, casa_alerta = ${mejor.casa}, push_enviados = ${push}, umbral = ${umbral},
-                cuota_casas = ${ofK ? sql.json(casasJson(ofK)) : null}, motivo_sin_push = ${gate.motivo}
+                cuota_casas = ${ofK ? sql.json(casasJson(ofK)) : null}, motivo_sin_push = ${gate.motivo},
+                cuota_under_casas = ${underJson(ofK) ? sql.json(underJson(ofK)!) : null}
               where id = ${o.id}`;
     log(`lab: ${o.estrategia}${tramo ? `@${tramo}` : ""} ${o.fixture_id} supera umbral ${umbral} con ${mejor.casa} ${mejor.c}${listo ? "" : ` (sin push: ${n} casos < ${nMin})`}${gate.sale ? "" : ` (sin push: ${gate.motivo})`}, push=${push}`);
   }
